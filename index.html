@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<link rel="icon" href="data:,">
+<title>Wukong — Trăng Đỏ Hoa Quả Sơn</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;background:#070404;color:#f3e5c8;font-family:"Be Vietnam Pro",system-ui,sans-serif}
+body{display:flex;align-items:center;justify-content:center;padding:24px;
+ background:radial-gradient(90% 70% at 50% 0%,rgba(192,39,45,.28),transparent 60%),
+ radial-gradient(70% 60% at 50% 110%,rgba(232,196,118,.12),transparent 60%),#070404}
+.card{width:min(520px,100%);text-align:center;padding:38px 34px 32px;border:1px solid #6d5326;border-radius:12px;
+ background:linear-gradient(160deg,#2b2320,#171210 45%,#0d0a09);
+ box-shadow:0 18px 50px rgba(0,0,0,.75),inset 0 1px 0 rgba(255,225,170,.35)}
+.moon{width:74px;height:74px;margin:0 auto 16px;border-radius:50%;
+ background:radial-gradient(circle at 38% 34%,#ff8a7a,#c0272d 58%,#6d0d13);
+ box-shadow:0 0 42px rgba(192,39,45,.75),0 0 110px rgba(192,39,45,.35)}
+h1{font-family:Georgia,"Playfair Display",serif;font-size:27px;line-height:1.25;color:#ffe9c4}
+.sub{margin-top:8px;font-size:14px;color:#d8c49a}
+.bar{height:12px;margin:26px 0 12px;border:1px solid #6d5326;border-radius:99px;overflow:hidden;background:#120d0b}
+.bar i{display:block;height:100%;width:0%;border-radius:99px;transition:width .25s ease;
+ background:linear-gradient(90deg,#9a742f,#e8c476,#c0272d)}
+#status{font-size:14px;color:#e8c476;min-height:20px}
+#retry{display:none;margin:18px auto 0;padding:12px 26px;cursor:pointer;border:1px solid #7a5c2a;border-radius:8px;
+ background:linear-gradient(180deg,rgba(70,54,40,.95),rgba(24,17,14,.97));color:#ffe9c4;font:600 15px inherit}
+#retry:hover{border-color:#e8c476}
+.err{color:#ff9a8a!important}
+</style>
+</head>
+<body>
+<main class="card">
+ <div class="moon" aria-hidden="true"></div>
+ <h1>Wukong — Trăng Đỏ Hoa Quả Sơn</h1>
+ <p class="sub">Đang tải game về trình duyệt…</p>
+ <div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="barWrap"><i id="bar"></i></div>
+ <p id="status">Chuẩn bị…</p>
+ <button id="retry" type="button">Thử tải lại</button>
+</main>
+<script>
+(function(){
+'use strict';
+var PARTS=9;
+var PAYLOAD_SHA256='b9c66147b943d58de10d985eff810ef00799dc11cd38aed6eeb8234757f340b3';
+var bar=document.getElementById('bar'),barWrap=document.getElementById('barWrap'),
+    status=document.getElementById('status'),retry=document.getElementById('retry');
+function setProgress(pct,text){
+ bar.style.width=pct+'%';barWrap.setAttribute('aria-valuenow',String(Math.round(pct)));
+ if(text)status.textContent=text;
+}
+function fail(msg){
+ status.textContent=msg;status.className='err';retry.style.display='block';
+}
+retry.addEventListener('click',function(){location.reload()});
+
+function b64ToBytes(b64){
+ var bin=atob(b64),bytes=new Uint8Array(bin.length);
+ for(var i=0;i<bin.length;i++)bytes[i]=bin.charCodeAt(i);
+ return bytes;
+}
+function gunzipToText(bytes){
+ if(typeof DecompressionStream!=='undefined'){
+  var stream=new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
+  return new Response(stream).text();
+ }
+ /* Trình duyệt cũ chưa có DecompressionStream: nạp pako từ CDN làm dự phòng. */
+ return new Promise(function(resolve,reject){
+  var sc=document.createElement('script');
+  sc.src='https://cdnjs.cloudflare.com/ajax/libs/pako/2.1.0/pako.min.js';
+  sc.onload=function(){
+   try{resolve(new TextDecoder('utf-8').decode(window.pako.ungzip(bytes)))}
+   catch(e){reject(e)}
+  };
+  sc.onerror=function(){reject(new Error('Không nạp được thư viện giải nén dự phòng.'))};
+  document.head.appendChild(sc);
+ });
+}
+function sha256Hex(text){
+ if(!(window.crypto&&crypto.subtle))return Promise.resolve(null);
+ return crypto.subtle.digest('SHA-256',new TextEncoder().encode(text)).then(function(buf){
+  return Array.prototype.map.call(new Uint8Array(buf),function(b){
+   return ('0'+b.toString(16)).slice(-2);
+  }).join('');
+ }).catch(function(){return null});
+}
+
+function load(){
+ var done=0,texts=new Array(PARTS),jobs=[];
+ for(var i=0;i<PARTS;i++)(function(idx){
+  var name='chunks/part-'+('0'+(idx+1)).slice(-2)+'.txt';
+  jobs.push(fetch(name).then(function(r){
+   if(!r.ok)throw new Error('Thiếu file '+name+' (HTTP '+r.status+')');
+   return r.text();
+  }).then(function(t){
+   texts[idx]=t.trim();done++;
+   setProgress(done/PARTS*85,'Đang tải dữ liệu game… '+done+'/'+PARTS+' phần');
+  }));
+ })(i);
+ Promise.all(jobs).then(function(){
+  setProgress(90,'Đang ghép và giải nén…');
+  return gunzipToText(b64ToBytes(texts.join('')));
+ }).then(function(html){
+  return sha256Hex(html).then(function(hex){
+   if(hex&&hex!==PAYLOAD_SHA256)throw new Error('Dữ liệu tải về không khớp bản gốc (sai checksum).');
+   setProgress(100,'Vào game…');
+   document.open();document.write(html);document.close();
+  });
+ }).catch(function(e){
+  fail('Tải game chưa được: '+(e&&e.message?e.message:e)+' — kiểm tra mạng rồi thử lại nhé.');
+ });
+}
+load();
+})();
+</script>
+</body>
+</html>
